@@ -34,7 +34,21 @@ function Preview({ projectId, file }) {
 
 export default function FileDetail({ projectId, file, onClose, onDeleted }) {
   const [busy, setBusy] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [moveQueued, setMoveQueued] = useState(false);
   const dl = `/api/dashboard/projects/${projectId}/files/${file.fileId}/download`;
+  const onHdd = file.tier === "cold";
+
+  useEffect(() => { api.get("/api/auth/me").then((d) => setIsAdmin(d.user?.role === "superadmin")).catch(() => {}); }, []);
+
+  async function moveTier() {
+    const tier = onHdd ? "hot" : "cold";
+    try {
+      await api.post("/api/admin/storage-tier", { action: "move-file", fileId: file.fileId, tier });
+      setMoveQueued(true);
+      toast.success(`Queued: moving to the ${tier === "cold" ? "HDD (archive)" : "SSD (fast)"} — the storage worker does it within seconds`);
+    } catch (e) { toast.error(e.message); }
+  }
 
   async function del() {
     const ok = await confirmAction({ title: "Move to trash?", subject: { name: file.name, meta: fmtBytes(file.sizeBytes) }, body: "The file is moved to trash and can be restored before it is purged.", confirmLabel: "Move to trash" });
@@ -55,6 +69,14 @@ export default function FileDetail({ projectId, file, onClose, onDeleted }) {
         <Row k="Uploaded" v={<span title={new Date(file.createdAt).toLocaleString()}>{timeAgo(file.createdAt)} · {fmtDate(file.createdAt)}</span>} />
         <Row k="Uploaded by" v={file.uploadedByLabel || "—"} />
         <Row k="Status" v={<StatusBadge status={file.status} />} />
+        <Row k="Stored on" v={
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <span>{onHdd ? "HDD (archive)" : "SSD (fast)"}{onHdd && file.tierMovedAt ? ` · since ${timeAgo(file.tierMovedAt)}` : ""}</span>
+            {isAdmin && file.status === "active" && (
+              <Button size="sm" variant="subtle" icon="refresh" disabled={moveQueued} onClick={moveTier}>{moveQueued ? "Move queued" : onHdd ? "Move to SSD" : "Move to HDD"}</Button>
+            )}
+          </div>
+        } />
       </dl>
 
       <div className="eyebrow mt-3">Developer</div>

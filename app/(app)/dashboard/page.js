@@ -50,6 +50,7 @@ export default function Dashboard() {
       )}
 
       {isAdmin && overview?.disk?.volume?.ok && <DiskPanel disk={overview.disk} onChanged={load} />}
+      {isAdmin && <TierPanel />}
 
       <SectionHeader title={isAdmin ? "All projects" : "Projects"} />
 
@@ -114,6 +115,63 @@ function CreateProject({ onClose, onCreated }) {
         <Field label="Description" hint="Optional — shown on the project card."><Textarea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Main GRAV CMS storage" /></Field>
       </form>
     </Modal>
+  );
+}
+
+/** SSD → HDD tiering: where the files are, what the storage worker is doing,
+ *  and the manual controls. Refreshes itself every 15 s. */
+function TierPanel() {
+  const [t, setT] = useState(null);
+  const [busy, setBusy] = useState("");
+
+  async function refresh() {
+    try { setT(await api.get("/api/admin/storage-tier")); } catch { /* keep the last view */ }
+  }
+  useEffect(() => {
+    refresh();
+    const id = setInterval(refresh, 15000);
+    return () => clearInterval(id);
+  }, []);
+
+  async function run(action) {
+    if (action === "transfer-now" && !(await confirmAction({
+      title: "Transfer to HDD now?", confirmLabel: "Transfer now",
+      body: `Move all ${t?.totals?.hot?.count ?? 0} file(s) on the SSD (${fmtBytes(t?.totals?.hot?.bytes || 0)}) to the archive HDD now, not just those older than ${t?.worker?.settings?.tierAfterHours ?? 24} h. Each file is verified before its SSD copy is deleted, and the transfer pauses while anything is uploading.`,
+    }))) return;
+    setBusy(action);
+    try {
+      await api.post("/api/admin/storage-tier", { action });
+      toast.success(action === "cleanup-now" ? "Cleanup queued — the storage worker starts it within seconds" : "Transfer queued — the storage worker starts it within seconds");
+      setTimeout(refresh, 3000);
+    } catch (e) { toast.error(e.message); } finally { setBusy(""); }
+  }
+
+  if (!t) return null;
+  const { worker = {}, totals = {}, cold = {} } = t;
+  const coldLabel = !cold.configured ? "not configured" : cold.online ? `connected · ${fmtBytes(cold.free)} free of ${fmtBytes(cold.capacity)}` : "disconnected";
+  const state = !worker.alive ? "not running" : worker.current ? `moving ${worker.current.name} (${fmtBytes(worker.current.bytes || 0)})` : worker.state;
+  const last = worker.lastMover;
+  return (
+    <div className="card" style={{ marginTop: 12 }}>
+      <div className="between" style={{ gap: 12, flexWrap: "wrap" }}>
+        <div className="row" style={{ gap: 8 }}><Icon name="database" size={16} style={{ color: "var(--muted)" }} /><h2 style={{ margin: 0 }}>Storage tiers</h2></div>
+        <div className="row" style={{ gap: 8 }}>
+          <Button size="sm" icon="refresh" loading={busy === "cleanup-now"} onClick={() => run("cleanup-now")} disabled={!worker.alive}>Run cleanup now</Button>
+          <Button size="sm" variant="primary" icon="upload" loading={busy === "transfer-now"} onClick={() => run("transfer-now")} disabled={!worker.alive || !cold.online || !totals.hot?.count}>Transfer to HDD now</Button>
+        </div>
+      </div>
+      <div className="grid grid-3" style={{ marginTop: 14 }}>
+        <StatCard label="SSD (fast)" value={fmtBytes(totals.hot?.bytes || 0)} sub={`${totals.hot?.count || 0} file(s) · ${totals.hot?.dueCount || 0} due to move`} />
+        <StatCard label="HDD (archive)" value={fmtBytes(totals.cold?.bytes || 0)} sub={`${totals.cold?.count || 0} file(s) · ${coldLabel}`} />
+        <StatCard label="Storage worker" value={worker.alive ? "running" : "stopped"} sub={state} />
+      </div>
+      <div className="row small faint" style={{ gap: 18, flexWrap: "wrap", marginTop: 10 }}>
+        {worker.settings && <span>New uploads move to the HDD after {worker.settings.tierAfterHours} h · trash purged after {worker.settings.trashRetentionDays} d (nightly, {String(worker.settings.cleanupHour).padStart(2, "0")}:00)</span>}
+        {last && <span>Last transfer {timeAgo(last.at)}: {last.moved} file(s), {fmtBytes(last.bytes || 0)}{last.errors ? `, ${last.errors} error(s)` : ""}{last.stoppedBy ? ` — stopped: ${last.stoppedBy}` : ""}</span>}
+        {worker.lastCleanup && <span>Last cleanup {timeAgo(worker.lastCleanup.at)}</span>}
+        {worker.queued > 0 && <span>{worker.queued} request(s) queued</span>}
+      </div>
+    </div>
   );
 }
 

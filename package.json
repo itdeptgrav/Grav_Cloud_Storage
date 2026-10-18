@@ -14,7 +14,8 @@
     "storage:purge-trash": "node --import ./scripts/alias-register.mjs scripts/storage-maintenance.mjs purge-trash",
     "maintenance": "node --import ./scripts/alias-register.mjs scripts/storage-maintenance.mjs all",
     "storage:chunks": "node --import ./scripts/alias-register.mjs scripts/storage-maintenance.mjs chunks",
-    "storage:empty-trash": "node --import ./scripts/alias-register.mjs scripts/storage-maintenance.mjs empty-trash"
+    "storage:empty-trash": "node --import ./scripts/alias-register.mjs scripts/storage-maintenance.mjs empty-trash",
+    "storage:worker": "node --import ./scripts/worker-register.mjs scripts/storage-worker.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
