@@ -4,13 +4,14 @@
 //   npm run storage:reconcile        (report; add -- --apply <projectId> to fix)
 //   npm run storage:cleanup          (remove stale tmp/*.part)
 //   npm run storage:purge-trash      (purge trash past retention)
+//   npm run storage:empty-trash      (purge ALL trash now, ignoring retention)
 //   npm run storage:chunks           (expire idle chunked uploads, reap orphan chunk temps)
 //   npm run maintenance              (cleanup + chunks + purge-trash)
 import mongoose from "mongoose";
 import connectDB from "@/lib/db/mongoose";
 import { runIntegrityCheck } from "@/lib/integrity";
 import { reconcileAll, applyReconcile } from "@/lib/reconcile";
-import { cleanTempFiles, purgeExpiredTrash, cleanChunkSessions } from "@/lib/maintenance";
+import { cleanTempFiles, purgeExpiredTrash, emptyTrash, cleanChunkSessions } from "@/lib/maintenance";
 import { describeError } from "@/lib/logSafe";
 
 const cmd = process.argv[2];
@@ -43,6 +44,10 @@ async function main() {
     }
     case "purge-trash": {
       console.log("Trash purge:", JSON.stringify(await purgeExpiredTrash()));
+      break;
+    }
+    case "empty-trash": {
+      console.log("Empty trash:", JSON.stringify(await emptyTrash()));
       break;
     }
     case "chunks": {

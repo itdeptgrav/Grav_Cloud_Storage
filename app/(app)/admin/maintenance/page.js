@@ -23,8 +23,9 @@ export default function MaintenancePage() {
   }
   async function maint(action) {
     if (action === "purge-trash" && !(await confirmAction({ title: "Purge expired trash?", danger: true, body: "Permanently removes all trashed files past the retention window. This cannot be undone.", confirmLabel: "Purge trash" }))) return;
+    if (action === "empty-trash" && !(await confirmAction({ title: "Empty all trash?", danger: true, body: "Permanently removes EVERY trashed file in every project now, ignoring the retention window. Active files are not touched. This cannot be undone.", confirmLabel: "Empty trash" }))) return;
     setBusy(action);
-    try { const r = await api.post("/api/admin/maintenance", { action }); toast.success(action === "temp-clean" ? `Removed ${r.removed} stale temp file(s) (${fmtBytes(r.bytes || 0)})` : action === "chunk-clean" ? `Expired ${r.expired} idle upload(s), recovered ${r.interrupted}, removed ${r.orphansRemoved} orphan(s) (${fmtBytes(r.bytesFreed || 0)})` : `Purged ${r.purged ?? 0} file(s)`); }
+    try { const r = await api.post("/api/admin/maintenance", { action }); toast.success(action === "temp-clean" ? `Removed ${r.removed} stale temp file(s) (${fmtBytes(r.bytes || 0)})` : action === "chunk-clean" ? `Expired ${r.expired} idle upload(s), recovered ${r.interrupted}, removed ${r.orphansRemoved} orphan(s) (${fmtBytes(r.bytesFreed || 0)})` : `Purged ${r.purged ?? 0} file(s), ${fmtBytes(r.bytes || 0)} freed`); }
     catch (e) { toast.error(e.message); } finally { setBusy(""); }
   }
 
@@ -67,6 +68,13 @@ export default function MaintenancePage() {
           <Button size="sm" variant="danger" loading={busy === "purge-trash"} icon="trash" onClick={() => maint("purge-trash")}>Purge trash</Button>
         </div>
       </div>
+      <div className="card" style={{ marginTop: 12 }}>
+        <div className="between">
+          <div><div className="row" style={{ gap: 8 }}><Icon name="trash" size={16} style={{ color: "var(--danger)" }} /><h3 style={{ margin: 0 }}>Empty all trash</h3></div>
+            <p className="muted small" style={{ margin: "6px 0 0" }}>Permanently remove every trashed file now, whatever its age. Cannot be undone.</p></div>
+          <Button size="sm" variant="danger" loading={busy === "empty-trash"} icon="trash" onClick={() => maint("empty-trash")}>Empty trash</Button>
+        </div>
+      </div>
 
       {recon && (<>
         <SectionHeader title="Usage reconciliation" />
@@ -90,7 +98,7 @@ export default function MaintenancePage() {
         )}
       </>)}
 
-      <Callout type="info" icon="info" style={{ marginTop: 18 }}>CLI equivalents: <code>npm run storage:integrity</code>, <code>storage:reconcile</code>, <code>storage:cleanup</code>, <code>storage:chunks</code>, <code>storage:purge-trash</code>.</Callout>
+      <Callout type="info" icon="info" style={{ marginTop: 18 }}>CLI equivalents: <code>npm run storage:integrity</code>, <code>storage:reconcile</code>, <code>storage:cleanup</code>, <code>storage:chunks</code>, <code>storage:purge-trash</code>, <code>storage:empty-trash</code>.</Callout>
     </>
   );
 }

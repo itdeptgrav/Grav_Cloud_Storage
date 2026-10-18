@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/clientApi";
 import { fmtBytes, timeAgo } from "@/lib/format";
-import { Button, Field, Input, Textarea, Modal, ErrorNote, StatusBadge, StatCard, EmptyState, PageHeader, SectionHeader, Skeleton, toast } from "@/components/ui";
+import { Button, Field, Input, Textarea, Modal, ErrorNote, StatusBadge, StatCard, EmptyState, PageHeader, SectionHeader, Skeleton, confirmAction, toast } from "@/components/ui";
 import Icon from "@/components/icons";
 
 export default function Dashboard() {
@@ -49,7 +49,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      {isAdmin && overview?.disk?.volume?.ok && <DiskPanel disk={overview.disk} />}
+      {isAdmin && overview?.disk?.volume?.ok && <DiskPanel disk={overview.disk} onChanged={load} />}
 
       <SectionHeader title={isAdmin ? "All projects" : "Projects"} />
 
@@ -117,9 +117,26 @@ function CreateProject({ onClose, onCreated }) {
   );
 }
 
-function DiskPanel({ disk }) {
+function DiskPanel({ disk, onChanged }) {
   const { volume, activeStorage, trashStorage, gravUsage, lowSpaceWarning } = disk;
+  const trashedCount = disk.trashedCount || 0;
+  const missing = disk.trashMissingCount || 0;
   const pct = volume.capacity ? (volume.used / volume.capacity) * 100 : 0;
+  const [busy, setBusy] = useState(false);
+
+  async function emptyTrash() {
+    const records = trashedCount + missing;
+    if (!(await confirmAction({
+      title: "Empty trash?", danger: true, confirmLabel: "Empty trash",
+      body: `Permanently delete ${trashedCount} trashed file(s) (${fmtBytes(trashStorage)}) from every project, ignoring the retention window${missing ? `, and clear ${missing} trash record(s) whose files are already gone` : ""}. Active files are not touched. This cannot be undone.`,
+    }))) return;
+    setBusy(true);
+    try {
+      const r = await api.post("/api/admin/maintenance", { action: "empty-trash" });
+      toast.success(`Trash emptied: ${r.purged} of ${records} record(s), ${fmtBytes(r.bytes || 0)} freed`);
+      await onChanged();
+    } catch (e) { toast.error(e.message); } finally { setBusy(false); }
+  }
   return (
     <div className="card" style={{ marginTop: 12 }}>
       <div className="between">
@@ -134,9 +151,18 @@ function DiskPanel({ disk }) {
       </div>
       <div className="grid grid-3" style={{ marginTop: 14 }}>
         <StatCard label="Active" value={fmtBytes(activeStorage)} sub="live files" />
-        <StatCard label="Trash" value={fmtBytes(trashStorage)} sub="pending purge" />
+        <StatCard label="Trash" value={fmtBytes(trashStorage)} sub={trashedCount ? `${trashedCount} file(s) pending purge` : "empty"} />
         <StatCard label="On disk" value={fmtBytes(gravUsage)} sub="active + trash" />
       </div>
+      {(trashedCount > 0 || missing > 0) && (
+        <div className="between" style={{ marginTop: 12, gap: 12, flexWrap: "wrap" }}>
+          <span className="small faint">
+            {missing > 0 && `${missing} trash record(s) point at files that are already gone (${fmtBytes(disk.trashMissingRecordedBytes || 0)} recorded, 0 B on disk). `}
+            Trashed files can still be restored from their project until the trash is emptied.
+          </span>
+          <Button size="sm" variant="danger" icon="trash" loading={busy} onClick={emptyTrash}>Empty trash</Button>
+        </div>
+      )}
     </div>
   );
 }
