@@ -17,6 +17,7 @@ process.env.COLD_STORAGE_ROOT = path.join(SANDBOX, "hdd", "GravStorage");
 process.env.TIER_AFTER_HOURS = "1";
 process.env.MIN_FREE_DISK_BYTES = "0";
 process.env.HOT_MIN_FREE_BYTES = "0";
+process.env.HOT_BUDGET_BYTES = "0";   // sections 1-4 without a budget; section 5 sets one
 process.env.MONGODB_URI = process.env.TEST_MONGODB_URI || `mongodb://127.0.0.1:27017/grav_storage_selftest_${Date.now()}`;
 if (!/selftest/.test(process.env.MONGODB_URI)) { console.error("refusing: the test database name must contain 'selftest'"); process.exit(2); }
 register("./alias-hooks.mjs", import.meta.url);
@@ -124,6 +125,26 @@ try {
   await new Promise((r) => setTimeout(r, 3100));
   check("plugged back: it comes home", (await bringHome({})).moved === 1 && (await tierOf(old)) === "hot");
   check("'Transfer now' (all) still moves everything on the SSD", (await runMover({ all: true })).moved === 3);
+
+  console.log("\n5. the SSD budget (HOT_BUDGET_BYTES)");
+  const KB300 = () => crypto.randomBytes(300000);
+  const a = await addFile(KB300(), "opened-a-minute-ago.pdf", { createdAt: ago(20), lastAccessAt: ago(1) });
+  const b = await addFile(KB300(), "uploaded-15-min-ago-never-opened.pdf", { createdAt: ago(15) });
+  const c = await addFile(KB300(), "uploaded-2-min-ago.pdf", { createdAt: ago(2) });
+  config.hotBudgetBytes = 700000;   // 900 KB on the SSD, budget 700 KB
+  const ob = await runMover({});
+  check("over budget: exactly one file archived early", ob.moved === 1 && ob.overBudget === 1, JSON.stringify(ob));
+  check("...the one unused longest, though inside the 1 h rule", (await tierOf(b)) === "cold");
+  check("...the recently used and the newest stay on the SSD", (await tierOf(a)) === "hot" && (await tierOf(c)) === "hot");
+  check("under budget: the next pass moves nothing", (await runMover({})).moved === 0);
+  await FileObject.updateMany({ tier: "cold" }, { $set: { lastAccessAt: new Date() } });
+  const nb = await bringHome({});
+  check("bring-back stops at the budget", nb.moved === 0 && /HOT_BUDGET_BYTES/.test(nb.stoppedBy), JSON.stringify(nb));
+  config.hotBudgetBytes = 1150000;  // room for 250 KB more, not for two files
+  const one = await bringHome({});
+  check("bring-back fills only up to the budget", one.moved >= 1 && (await tierTotals()).hot.bytes <= 1150000, JSON.stringify(one));
+  config.hotBudgetBytes = 0;
+  check("budget 0 = no budget: everything opened comes home", (await bringHome({})).stoppedBy === "");
 } catch (e) {
   failN++;
   console.log("  FAIL unexpected:", e.stack || e.message);
