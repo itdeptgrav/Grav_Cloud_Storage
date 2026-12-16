@@ -1,7 +1,8 @@
 // scripts/storage-worker.mjs
 // The storage worker: a separate, LOW-PRIORITY process that keeps the SSD free.
-//   - every MOVER_INTERVAL_MINUTES: move files older than TIER_AFTER_HOURS from
-//     the SSD (STORAGE_ROOT) to the archive HDD (COLD_STORAGE_ROOT)
+//   - every MOVER_INTERVAL_MINUTES: move files nobody has opened for
+//     TIER_AFTER_HOURS from the SSD (STORAGE_ROOT) to the archive HDD
+//     (COLD_STORAGE_ROOT), then bring files opened since back to the SSD
 //   - once a day at CLEANUP_HOUR: purge trash past TRASH_RETENTION_DAYS, remove
 //     stale temp files and idle chunked uploads, settle stray copies
 //   - within seconds: requests queued from the dashboard ("Transfer now",
@@ -13,7 +14,7 @@
 import os from "node:os";
 
 const { default: getStorageProvider } = await import("@/lib/storage/provider");
-const { runMover, moveFile, takeQueued, writeStatus } = await import("@/lib/tiering");
+const { runMover, bringHome, moveFile, takeQueued, writeStatus } = await import("@/lib/tiering");
 const { purgeExpiredTrash, cleanTempFiles, cleanChunkSessions, settleStrays } = await import("@/lib/maintenance");
 const { default: FileObject } = await import("@/lib/db/models/FileObject");
 const { default: config } = await import("@/lib/config");
@@ -46,6 +47,13 @@ async function mover(all) {
   status.current = null;
   status.lastMover = { ...r, all, at: new Date().toISOString(), ms: Date.now() - started };
   if (r.moved || r.errors || all) log(`mover${all ? " (all)" : ""}: moved ${r.moved} file(s), ${(r.bytes / 1048576).toFixed(1)} MB, ${r.errors} error(s)${r.stoppedBy ? `, stopped: ${r.stoppedBy}` : ""}`);
+  // Files opened since they went to the archive come back to the SSD.
+  if (!all) {
+    const h = await bringHome({ onProgress: (c) => { status.current = c; publish(); } });
+    status.current = null;
+    status.lastBringHome = { ...h, at: new Date().toISOString() };
+    if (h.moved || h.errors) log(`back to SSD (opened recently): moved ${h.moved} file(s), ${(h.bytes / 1048576).toFixed(1)} MB, ${h.errors} error(s)${h.stoppedBy ? `, stopped: ${h.stoppedBy}` : ""}`);
+  }
   return r;
 }
 

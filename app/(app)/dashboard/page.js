@@ -136,7 +136,7 @@ function TierPanel() {
   async function run(action) {
     if (action === "transfer-now" && !(await confirmAction({
       title: "Transfer to HDD now?", confirmLabel: "Transfer now",
-      body: `Move all ${t?.totals?.hot?.count ?? 0} file(s) on the SSD (${fmtBytes(t?.totals?.hot?.bytes || 0)}) to the archive HDD now, not just those older than ${t?.worker?.settings?.tierAfterHours ?? 24} h. Each file is verified before its SSD copy is deleted, and the transfer pauses while anything is uploading.`,
+      body: `Move all ${t?.totals?.hot?.count ?? 0} file(s) on the SSD (${fmtBytes(t?.totals?.hot?.bytes || 0)}) to the archive HDD now, not just those nobody has opened for ${Math.round((t?.worker?.settings?.tierAfterHours ?? 720) / 24)} days. Each file is verified before its SSD copy is deleted, and the transfer pauses while anything is uploading.`,
     }))) return;
     setBusy(action);
     try {
@@ -166,7 +166,7 @@ function TierPanel() {
         <StatCard label="Storage worker" value={worker.alive ? "running" : "stopped"} sub={state} />
       </div>
       <div className="row small faint" style={{ gap: 18, flexWrap: "wrap", marginTop: 10 }}>
-        {worker.settings && <span>New uploads move to the HDD after {worker.settings.tierAfterHours} h · trash purged after {worker.settings.trashRetentionDays} d (nightly, {String(worker.settings.cleanupHour).padStart(2, "0")}:00)</span>}
+        {worker.settings && <span>Files move to the HDD when not opened for {Math.round(worker.settings.tierAfterHours / 24)} days, and come back when opened · trash purged after {worker.settings.trashRetentionDays} d (nightly, {String(worker.settings.cleanupHour).padStart(2, "0")}:00)</span>}
         {last && <span>Last transfer {timeAgo(last.at)}: {last.moved} file(s), {fmtBytes(last.bytes || 0)}{last.errors ? `, ${last.errors} error(s)` : ""}{last.stoppedBy ? ` — stopped: ${last.stoppedBy}` : ""}</span>}
         {worker.lastCleanup && <span>Last cleanup {timeAgo(worker.lastCleanup.at)}</span>}
         {worker.queued > 0 && <span>{worker.queued} request(s) queued</span>}
